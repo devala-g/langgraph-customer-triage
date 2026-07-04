@@ -57,3 +57,82 @@ def get_customer_recent_activity(user_id: str) -> str:
         "2 successful orders in the past week, no payment failures, "
         "no support tickets in the last 30 days."
     )
+
+
+# The knowledge base the triage agent grounds its replies in. In the LangGraph
+# demo this is a Chroma vector store with semantic search; here it is the same
+# articles with a lightweight keyword score so the Action Package stays
+# dependency-light and publishes cleanly to Control Room. In production the
+# function body would call the customer's real KB service — the signature and
+# docstring the agent reasons over do not change.
+_KB: list[dict] = [
+    {
+        "id": "kb-billing-001",
+        "title": "Duplicate charges",
+        "body": (
+            "If a customer sees the same charge twice, it is almost always a "
+            "pending authorization that will drop off in 3-5 business days. "
+            "If both charges have cleared (not pending), open a refund ticket "
+            "and refund the duplicate within 24 hours."
+        ),
+    },
+    {
+        "id": "kb-billing-002",
+        "title": "Refund timing",
+        "body": (
+            "Refunds post to the customer's original payment method within "
+            "5-10 business days depending on the card issuer."
+        ),
+    },
+    {
+        "id": "kb-technical-001",
+        "title": "Login loop",
+        "body": (
+            "If a user reports being kicked back to the login page after "
+            "entering credentials, ask them to (1) clear cookies for our "
+            "domain, (2) try an incognito window, (3) confirm their email is "
+            "verified."
+        ),
+    },
+    {
+        "id": "kb-technical-002",
+        "title": "API rate limits",
+        "body": (
+            "Free tier accounts are limited to 60 requests per minute. Paid "
+            "tier is 600 rpm. 429 responses include a Retry-After header."
+        ),
+    },
+]
+
+
+@action
+def search_knowledge_base(query: str) -> str:
+    """Search the support knowledge base for help articles relevant to a
+    customer's question.
+
+    Use this to ground a drafted reply in real product guidance, or to confirm
+    what might be happening before answering. Returns up to two matching
+    articles with their ids, titles, and bodies so the reply can cite them.
+
+    Args:
+        query: The customer's question or a short description of their issue.
+
+    Returns:
+        Up to two matching knowledge-base articles, or a no-match message.
+    """
+    terms = [t for t in query.lower().split() if len(t) > 2]
+    scored = []
+    for article in _KB:
+        haystack = (article["title"] + " " + article["body"]).lower()
+        score = sum(haystack.count(term) for term in terms)
+        if score:
+            scored.append((score, article))
+
+    scored.sort(key=lambda pair: pair[0], reverse=True)
+    hits = [article for _, article in scored[:2]]
+    if not hits:
+        return "No matching knowledge-base articles found."
+
+    return "\n\n".join(
+        f"[{h['id']}] {h['title']}: {h['body']}" for h in hits
+    )
