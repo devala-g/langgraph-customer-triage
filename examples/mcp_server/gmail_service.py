@@ -64,7 +64,7 @@ def get_service():
         with open(token_path, "w") as fh:
             fh.write(creds.to_json())
 
-    _SERVICE = build("gmail", "v1", credentials=creds)
+    _SERVICE = build("gmail", "v1", credentials=creds, cache_discovery=False)
     return _SERVICE
 
 

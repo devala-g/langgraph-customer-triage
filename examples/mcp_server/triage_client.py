@@ -21,15 +21,25 @@ import os
 import sys
 
 from anthropic import Anthropic
+from dotenv import load_dotenv
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 MODEL = "claude-haiku-4-5-20251001"  # matches the main triage agent
 _HERE = os.path.dirname(os.path.abspath(__file__))
+load_dotenv(os.path.join(_HERE, ".env"))  # picks up ANTHROPIC_API_KEY
 
 
 def _tool_json(result):
-    """Pull the first text block out of an MCP tool result and JSON-decode it."""
+    """Return a tool call's value as Python data.
+
+    Prefer structuredContent (the full, typed return); FastMCP wraps a non-dict
+    return like a list as {"result": [...]}, so unwrap that. Fall back to the
+    first text block, which for a list only carries the first item.
+    """
+    sc = getattr(result, "structuredContent", None)
+    if isinstance(sc, dict):
+        return sc["result"] if set(sc) == {"result"} else sc
     for block in result.content:
         text = getattr(block, "text", None)
         if text:
